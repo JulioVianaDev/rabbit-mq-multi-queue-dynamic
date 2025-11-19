@@ -1,0 +1,254 @@
+{
+  "title": "RabbitMQ Queue Consumer Dashboard",
+  "uid": "rabbitmq-queue-consumer",
+  "tags": ["rabbitmq", "queues", "consumers", "opentelemetry"],
+  "timezone": "browser",
+  "schemaVersion": 27,
+  "version": 1,
+  "refresh": "10s",
+  "editable": true,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Messages Consumed per Queue",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(rabbitmq_messages_consumed_total[5m])) by (queue)",
+          "legendFormat": "{{queue}}",
+          "refId": "A"
+        }
+      ],
+      "yaxes": [
+        {"format": "short", "label": "Messages/sec"},
+        {"format": "short"}
+      ],
+      "xaxis": {"mode": "time"}
+    },
+    {
+      "id": 2,
+      "title": "Messages Processed per Queue",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(rabbitmq_messages_processed_total[5m])) by (queue)",
+          "legendFormat": "{{queue}}",
+          "refId": "A"
+        }
+      ],
+      "yaxes": [
+        {"format": "short", "label": "Messages/sec"},
+        {"format": "short"}
+      ],
+      "xaxis": {"mode": "time"}
+    },
+    {
+      "id": 3,
+      "title": "Processing Time by Queue (p95, p50)",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(rabbitmq_message_processing_duration_seconds_bucket[5m])) by (le, queue))",
+          "legendFormat": "p95 {{queue}}",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(rabbitmq_message_processing_duration_seconds_bucket[5m])) by (le, queue))",
+          "legendFormat": "p50 {{queue}}",
+          "refId": "B"
+        }
+      ],
+      "yaxes": [
+        {"format": "s", "label": "Duration"},
+        {"format": "short"}
+      ],
+      "xaxis": {"mode": "time"}
+    },
+    {
+      "id": 4,
+      "title": "Error Rate by Queue",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(rabbitmq_messages_error_total[5m])) by (queue)",
+          "legendFormat": "{{queue}}",
+          "refId": "A"
+        }
+      ],
+      "yaxes": [
+        {"format": "short", "label": "Errors/sec"},
+        {"format": "short"}
+      ],
+      "xaxis": {"mode": "time"}
+    },
+    {
+      "id": 5,
+      "title": "Processing Cost by Queue",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(rabbitmq_processing_cost_total[5m])) by (queue)",
+          "legendFormat": "{{queue}}",
+          "refId": "A"
+        }
+      ],
+      "yaxes": [
+        {"format": "short", "label": "Cost/sec"},
+        {"format": "short"}
+      ],
+      "xaxis": {"mode": "time"}
+    },
+    {
+      "id": 6,
+      "title": "Total Cost by Consumer",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(rabbitmq_processing_cost_total[5m])) by (consumer)",
+          "legendFormat": "{{consumer}}",
+          "refId": "A"
+        }
+      ],
+      "yaxes": [
+        {"format": "short", "label": "Cost/sec"},
+        {"format": "short"}
+      ],
+      "xaxis": {"mode": "time"}
+    },
+    {
+      "id": 7,
+      "title": "Messages Consumed by Consumer and Queue",
+      "type": "table",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24},
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "targets": [
+        {
+          "expr": "sum(rabbitmq_messages_consumed_total) by (consumer, queue)",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {},
+            "renameByName": {
+              "Value": "Messages Consumed",
+              "consumer": "Consumer",
+              "queue": "Queue"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Total Processing Cost",
+      "type": "stat",
+      "gridPos": {"h": 4, "w": 6, "x": 12, "y": 24},
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "targets": [
+        {
+          "expr": "sum(rabbitmq_processing_cost_total)",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "graphMode": "area",
+        "colorMode": "value",
+        "reduceOptions": {
+          "values": false,
+          "calcs": ["lastNotNull"]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 4
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "Success Rate by Queue",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 32},
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(rabbitmq_messages_processed_total[5m])) by (queue) / sum(rate(rabbitmq_messages_consumed_total[5m])) by (queue) * 100",
+          "legendFormat": "{{queue}}",
+          "refId": "A"
+        }
+      ],
+      "yaxes": [
+        {"format": "percent", "label": "Success Rate %", "max": 100, "min": 0},
+        {"format": "short"}
+      ],
+      "xaxis": {"mode": "time"}
+    },
+    {
+      "id": 10,
+      "title": "Total Messages Consumed",
+      "type": "stat",
+      "gridPos": {"h": 4, "w": 6, "x": 12, "y": 32},
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "targets": [
+        {
+          "expr": "sum(rabbitmq_messages_consumed_total)",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "graphMode": "area",
+        "colorMode": "value"
+      }
+    }
+  ]
+}

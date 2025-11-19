@@ -1,0 +1,23 @@
+{
+  "name": "rabbitmq-load-test",
+  "version": "1.0.0",
+  "description": "Load test script for RabbitMQ queues",
+  "main": "load-test.js",
+  "scripts": {
+    "start": "node load-test.js",
+    "test:light": "node load-test.js --queues 5 --messages 50 --interval 200",
+    "test:medium": "node load-test.js --queues 10 --messages 100 --interval 100",
+    "test:heavy": "node load-test.js --queues 20 --messages 500 --interval 50"
+  },
+  "dependencies": {
+    "amqplib": "^0.10.9"
+  },
+  "keywords": [
+    "rabbitmq",
+    "load-test",
+    "testing"
+  ],
+  "author": "",
+  "license": "ISC"
+}
+

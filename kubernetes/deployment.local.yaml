@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nestjs-backend
+  namespace: default
+  labels:
+    app: nestjs-backend
+spec:
+  replicas: 1  # Start with 1 pod for testing
+  selector:
+    matchLabels:
+      app: nestjs-backend
+  template:
+    metadata:
+      labels:
+        app: nestjs-backend
+    spec:
+      containers:
+      - name: nestjs-backend
+        image: nestjs-backend:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 3000
+          name: http
+          protocol: TCP
+        env:
+        - name: NODE_ENV
+          value: "development"
+        - name: PORT
+          value: "3000"
+        # Update these based on your setup:
+        # For Docker Desktop: use host.docker.internal
+        # For Minikube: use minikube ip
+        # For Kind: use host.docker.internal or localhost
+        - name: RABBITMQ_URI
+          value: "amqp://admin:admin@host.docker.internal:5672"  # UPDATE THIS!
+        - name: RABBITMQ_MANAGEMENT_URL
+          value: "http://host.docker.internal:15672"  # UPDATE THIS!
+        - name: RABBITMQ_USER
+          value: "admin"
+        - name: RABBITMQ_PASS
+          value: "admin"
+        - name: HOSTNAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        # OpenTelemetry - Update endpoint based on your setup
+        - name: OTEL_SERVICE_NAME
+          value: "nestjs-backend"
+        - name: OTEL_SERVICE_VERSION
+          value: "1.0.0"
+        - name: OTEL_EXPORTER_OTLP_ENDPOINT
+          value: "http://host.docker.internal:4318"  # UPDATE THIS!
+        - name: OTEL_RESOURCE_ATTRIBUTES
+          value: "service.name=nestjs-backend,service.version=1.0.0"
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 3000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 3000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        startupProbe:
+          httpGet:
+            path: /
+            port: 3000
+          initialDelaySeconds: 0
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 30
+

@@ -1,0 +1,228 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-datasources
+  namespace: default
+data:
+  prometheus.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus:9090
+        isDefault: true
+        editable: true
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards
+  namespace: default
+data:
+  rabbitmq-dashboard.json: |
+    {
+      "dashboard": {
+        "title": "RabbitMQ Queue Consumer Dashboard",
+        "tags": ["rabbitmq", "queues", "consumers"],
+        "timezone": "browser",
+        "schemaVersion": 27,
+        "version": 1,
+        "refresh": "10s",
+        "panels": [
+          {
+            "id": 1,
+            "title": "Messages Consumed per Queue",
+            "type": "graph",
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+            "targets": [
+              {
+                "expr": "sum(rate(rabbitmq_messages_consumed_total[5m])) by (queue)",
+                "legendFormat": "{{queue}}",
+                "refId": "A"
+              }
+            ],
+            "yaxes": [{"format": "short", "label": "Messages/sec"}]
+          },
+          {
+            "id": 2,
+            "title": "Messages Processed per Queue",
+            "type": "graph",
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+            "targets": [
+              {
+                "expr": "sum(rate(rabbitmq_messages_processed_total[5m])) by (queue)",
+                "legendFormat": "{{queue}}",
+                "refId": "A"
+              }
+            ],
+            "yaxes": [{"format": "short", "label": "Messages/sec"}]
+          },
+          {
+            "id": 3,
+            "title": "Processing Time by Queue",
+            "type": "graph",
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+            "targets": [
+              {
+                "expr": "histogram_quantile(0.95, sum(rate(rabbitmq_message_processing_duration_seconds_bucket[5m])) by (le, queue))",
+                "legendFormat": "p95 {{queue}}",
+                "refId": "A"
+              },
+              {
+                "expr": "histogram_quantile(0.50, sum(rate(rabbitmq_message_processing_duration_seconds_bucket[5m])) by (le, queue))",
+                "legendFormat": "p50 {{queue}}",
+                "refId": "B"
+              }
+            ],
+            "yaxes": [{"format": "s", "label": "Duration"}]
+          },
+          {
+            "id": 4,
+            "title": "Error Rate by Queue",
+            "type": "graph",
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+            "targets": [
+              {
+                "expr": "sum(rate(rabbitmq_messages_error_total[5m])) by (queue)",
+                "legendFormat": "{{queue}}",
+                "refId": "A"
+              }
+            ],
+            "yaxes": [{"format": "short", "label": "Errors/sec"}]
+          },
+          {
+            "id": 5,
+            "title": "Processing Cost by Queue",
+            "type": "graph",
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+            "targets": [
+              {
+                "expr": "sum(rate(rabbitmq_processing_cost_total[5m])) by (queue)",
+                "legendFormat": "{{queue}}",
+                "refId": "A"
+              }
+            ],
+            "yaxes": [{"format": "short", "label": "Cost/sec"}]
+          },
+          {
+            "id": 6,
+            "title": "Total Cost by Consumer",
+            "type": "graph",
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
+            "targets": [
+              {
+                "expr": "sum(rate(rabbitmq_processing_cost_total[5m])) by (consumer)",
+                "legendFormat": "{{consumer}}",
+                "refId": "A"
+              }
+            ],
+            "yaxes": [{"format": "short", "label": "Cost/sec"}]
+          },
+          {
+            "id": 7,
+            "title": "Messages Consumed by Consumer",
+            "type": "table",
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24},
+            "targets": [
+              {
+                "expr": "sum(rabbitmq_messages_consumed_total) by (consumer, queue)",
+                "format": "table",
+                "refId": "A"
+              }
+            ]
+          },
+          {
+            "id": 8,
+            "title": "Total Processing Cost",
+            "type": "stat",
+            "gridPos": {"h": 4, "w": 6, "x": 12, "y": 24},
+            "targets": [
+              {
+                "expr": "sum(rabbitmq_processing_cost_total)",
+                "refId": "A"
+              }
+            ],
+            "options": {
+              "graphMode": "area",
+              "colorMode": "value"
+            }
+          }
+        ]
+      }
+    }
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: default
+  labels:
+    app: grafana
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grafana
+  template:
+    metadata:
+      labels:
+        app: grafana
+    spec:
+      containers:
+      - name: grafana
+        image: grafana/grafana:latest
+        ports:
+        - containerPort: 3000
+          name: http
+        env:
+        - name: GF_SECURITY_ADMIN_USER
+          value: admin
+        - name: GF_SECURITY_ADMIN_PASSWORD
+          value: admin
+        - name: GF_INSTALL_PLUGINS
+          value: ""
+        volumeMounts:
+        - name: grafana-storage
+          mountPath: /var/lib/grafana
+        - name: grafana-datasources
+          mountPath: /etc/grafana/provisioning/datasources
+        - name: grafana-dashboards
+          mountPath: /etc/grafana/provisioning/dashboards
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+      volumes:
+      - name: grafana-storage
+        emptyDir: {}
+      - name: grafana-datasources
+        configMap:
+          name: grafana-datasources
+      - name: grafana-dashboards
+        configMap:
+          name: grafana-dashboards
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: default
+  labels:
+    app: grafana
+spec:
+  type: ClusterIP
+  ports:
+  - port: 3000
+    targetPort: 3000
+    protocol: TCP
+    name: http
+  selector:
+    app: grafana
+
