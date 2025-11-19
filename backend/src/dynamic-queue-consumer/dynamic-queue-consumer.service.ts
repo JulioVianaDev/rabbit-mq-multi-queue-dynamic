@@ -8,7 +8,16 @@ import {
 import { AmqpConnection } from '@golevelup/nestjs-rabbitmq';
 import * as crypto from 'crypto';
 import { TelemetryService } from '../telemetry/telemetry.service';
-import { Counter, Histogram, Meter } from '@opentelemetry/api';
+import {
+  Counter,
+  Histogram,
+  Meter,
+  Tracer,
+  Span,
+  SpanKind,
+  context,
+  trace,
+} from '@opentelemetry/api';
 
 interface ConsumerTask {
   queueName: string;
@@ -26,12 +35,15 @@ export class DynamicQueueConsumerService
 
   // OpenTelemetry metrics
   private meter: Meter | null = null;
+  private tracer: Tracer | null = null;
   private messagesConsumedCounter: Counter | null = null;
   private messagesProcessedCounter: Counter | null = null;
   private messagesErrorCounter: Counter | null = null;
   private processingTimeHistogram: Histogram | null = null;
   private processingCostCounter: Counter | null = null;
-  private queueActiveGauge: any | null = null;
+  private queuesPerPodGauge: any | null = null;
+  private messagesPerPodCounter: Counter | null = null;
+  private messagesPerQueuePerInstanceCounter: Counter | null = null;
 
   constructor(
     private readonly amqpConnection: AmqpConnection,
@@ -90,33 +102,87 @@ export class DynamicQueueConsumerService
       },
     );
 
+    // Observable gauge for queues per pod (updated periodically)
+    this.queuesPerPodGauge = this.meter.createObservableGauge(
+      'rabbitmq_queues_per_pod',
+      {
+        description: 'Number of queues being consumed by this pod',
+        unit: '1',
+      },
+    );
+
+    // Counter for messages per pod
+    this.messagesPerPodCounter = this.meter.createCounter(
+      'rabbitmq_messages_per_pod_total',
+      {
+        description: 'Total messages consumed by this pod',
+        unit: '1',
+      },
+    );
+
+    // Counter for messages per queue per instanceKey
+    this.messagesPerQueuePerInstanceCounter = this.meter.createCounter(
+      'rabbitmq_messages_per_queue_per_instance_total',
+      {
+        description: 'Total messages consumed per queue per instanceKey',
+        unit: '1',
+      },
+    );
+
+    // Register callback to update queues per pod gauge
+    if (this.queuesPerPodGauge) {
+      this.meter.addBatchObservableCallback(
+        (observableResult) => {
+          const activeQueues = this.activeTasks.size;
+          observableResult.observe(
+            this.queuesPerPodGauge as any,
+            activeQueues,
+            {
+              consumer: this.consumerId,
+              pod: process.env.HOSTNAME || 'unknown',
+            },
+          );
+        },
+        [this.queuesPerPodGauge],
+      );
+    }
+
     this.logger.log('📊 OpenTelemetry metrics initialized');
   }
 
   async onModuleInit() {
     this.logger.log(`🚀 Consumer started with ID: ${this.consumerId}`);
-    
+
     // Initialize metrics after TelemetryService is ready
     if (this.telemetryService) {
       try {
         // Wait for TelemetryService to be initialized (with retry)
         let retries = 10;
         while (!this.telemetryService.isInitialized() && retries > 0) {
-          await new Promise(resolve => setTimeout(resolve, 100));
+          await new Promise((resolve) => setTimeout(resolve, 100));
           retries--;
         }
-        
+
         if (this.telemetryService.isInitialized()) {
-          this.meter = this.telemetryService.getMeter('queue-consumer', '1.0.0');
+          this.meter = this.telemetryService.getMeter(
+            'queue-consumer',
+            '1.0.0',
+          );
+          this.tracer = this.telemetryService.getTracer(
+            'queue-consumer',
+            '1.0.0',
+          );
           this.initializeMetrics();
         } else {
-          this.logger.warn('TelemetryService not initialized after waiting, metrics will not be available');
+          this.logger.warn(
+            'TelemetryService not initialized after waiting, metrics will not be available',
+          );
         }
       } catch (error) {
         this.logger.warn('Failed to initialize OpenTelemetry metrics:', error);
       }
     }
-    
+
     await this.startDiscovery();
   }
 
@@ -487,28 +553,73 @@ export class DynamicQueueConsumerService
   }
 
   /**
+   * Extract instanceKey from queue name (e.g., "webhook.instance1" -> "instance1")
+   */
+  private extractInstanceKey(queueName: string): string {
+    const parts = queueName.split('.');
+    return parts.length > 1 ? parts[parts.length - 1] : queueName;
+  }
+
+  /**
    * Process individual message
    */
   private async handleMessage(queueName: string, msg: any): Promise<void> {
     const startTime = Date.now();
     const content = JSON.parse(msg.content.toString());
+    const instanceKey = this.extractInstanceKey(queueName);
 
-    // Record message consumed
-    if (this.messagesConsumedCounter) {
-      this.messagesConsumedCounter.add(1, {
-        queue: queueName,
-        consumer: this.consumerId,
-        status: 'consumed',
-      });
-    }
-
-    this.logger.log(
-      `📨 [${this.consumerId}] Processing from ${queueName}:`,
-      content,
-    );
+    // Start tracing span
+    const span = this.tracer?.startSpan(`process_message_${queueName}`, {
+      kind: SpanKind.CONSUMER,
+      attributes: {
+        'queue.name': queueName,
+        'queue.instance_key': instanceKey,
+        'consumer.id': this.consumerId,
+        'message.id': content.messageId || 'unknown',
+        'pod.name': process.env.HOSTNAME || 'unknown',
+      },
+    });
 
     try {
-      await this.processWebhook(queueName, content);
+      // Record message consumed
+      if (this.messagesConsumedCounter) {
+        this.messagesConsumedCounter.add(1, {
+          queue: queueName,
+          consumer: this.consumerId,
+          status: 'consumed',
+        });
+      }
+
+      // Record messages per pod
+      if (this.messagesPerPodCounter) {
+        this.messagesPerPodCounter.add(1, {
+          consumer: this.consumerId,
+          pod: process.env.HOSTNAME || 'unknown',
+        });
+      }
+
+      // Record messages per queue per instanceKey
+      if (this.messagesPerQueuePerInstanceCounter) {
+        this.messagesPerQueuePerInstanceCounter.add(1, {
+          queue: queueName,
+          instance_key: instanceKey,
+          consumer: this.consumerId,
+        });
+      }
+
+      this.logger.log(
+        `📨 [${this.consumerId}] Processing from ${queueName}:`,
+        content,
+      );
+
+      // Process webhook within span context
+      if (span) {
+        await context.with(trace.setSpan(context.active(), span), async () => {
+          await this.processWebhook(queueName, content);
+        });
+      } else {
+        await this.processWebhook(queueName, content);
+      }
 
       const processingTime = (Date.now() - startTime) / 1000; // Convert to seconds
 
@@ -526,13 +637,12 @@ export class DynamicQueueConsumerService
         this.processingTimeHistogram.record(processingTime, {
           queue: queueName,
           consumer: this.consumerId,
+          instance_key: instanceKey,
           status: 'success',
         });
       }
 
       // Calculate and record estimated cost
-      // Cost = processing_time_seconds * cpu_usage * cost_per_cpu_second
-      // Using a simple model: cost = time * 0.001 (arbitrary cost unit)
       const estimatedCost = processingTime * 0.001;
       if (this.processingCostCounter) {
         this.processingCostCounter.add(estimatedCost, {
@@ -540,6 +650,17 @@ export class DynamicQueueConsumerService
           consumer: this.consumerId,
           cost_type: 'processing',
         });
+      }
+
+      // Update span with success attributes
+      if (span) {
+        span.setAttributes({
+          'processing.time_seconds': processingTime,
+          'processing.cost': estimatedCost,
+          'processing.status': 'success',
+        });
+        span.setStatus({ code: 1 }); // OK
+        span.end();
       }
 
       this.logger.log(
@@ -564,8 +685,26 @@ export class DynamicQueueConsumerService
         this.processingTimeHistogram.record(processingTime, {
           queue: queueName,
           consumer: this.consumerId,
+          instance_key: instanceKey,
           status: 'error',
         });
+      }
+
+      // Update span with error attributes
+      if (span) {
+        span.setAttributes({
+          'processing.time_seconds': processingTime,
+          'processing.status': 'error',
+          'error.type':
+            error instanceof Error ? error.constructor.name : 'unknown',
+          'error.message':
+            error instanceof Error ? error.message : String(error),
+        });
+        span.setStatus({
+          code: 2,
+          message: error instanceof Error ? error.message : String(error),
+        }); // ERROR
+        span.end();
       }
 
       this.logger.error(

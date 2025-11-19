@@ -21,13 +21,13 @@
 
 const amqp = require("amqplib");
 
-// Configuration
+// Configuration - Heavy load to scale pods to 10
 const config = {
-  queues: parseInt(process.argv[process.argv.indexOf("--queues") + 1]) || 10,
+  queues: parseInt(process.argv[process.argv.indexOf("--queues") + 1]) || 20,  // Increased from 10 to 20
   messages:
-    parseInt(process.argv[process.argv.indexOf("--messages") + 1]) || 100,
+    parseInt(process.argv[process.argv.indexOf("--messages") + 1]) || 1000,  // Increased from 100 to 1000
   interval:
-    parseInt(process.argv[process.argv.indexOf("--interval") + 1]) || 100,
+    parseInt(process.argv[process.argv.indexOf("--interval") + 1]) || 10,  // Reduced from 100ms to 10ms for faster sending
   host: process.argv[process.argv.indexOf("--host") + 1] || "localhost",
   port: parseInt(process.argv[process.argv.indexOf("--port") + 1]) || 5672,
   user: process.argv[process.argv.indexOf("--user") + 1] || "admin",

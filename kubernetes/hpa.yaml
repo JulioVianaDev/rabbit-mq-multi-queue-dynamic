@@ -16,13 +16,13 @@ spec:
       name: cpu
       target:
         type: Utilization
-        averageUtilization: 70
+        averageUtilization: 2  # Scale up when CPU > 2% per pod
   - type: Resource
     resource:
       name: memory
       target:
         type: Utilization
-        averageUtilization: 80
+        averageUtilization: 5  # Scale up when memory > 5% per pod
   behavior:
     scaleDown:
       stabilizationWindowSeconds: 300

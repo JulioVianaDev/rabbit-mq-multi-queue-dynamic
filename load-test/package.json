@@ -7,7 +7,7 @@
     "start": "node load-test.js",
     "test:light": "node load-test.js --queues 5 --messages 50 --interval 200",
     "test:medium": "node load-test.js --queues 10 --messages 100 --interval 100",
-    "test:heavy": "node load-test.js --queues 20 --messages 500 --interval 50"
+    "test:heavy": "node load-test.js --queues 20 --messages 1000 --interval 10 --host localhost --user admin --pass admin"
   },
   "dependencies": {
     "amqplib": "^0.10.9"
